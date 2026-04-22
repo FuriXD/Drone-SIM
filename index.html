@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drone Simulator</title>
+  <meta name="description" content="Autonomous defence drone simulation — threat-aware A* pathfinding with 3D obstacle flyover." />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<div class="app-shell">
+
+  <!-- ── Status strip ─────────────────────────────────────── -->
+  <div class="status-bar">
+    <span class="status-bar-left">Autonomous Defence Drone Simulator</span>
+    <div class="status-bar-right">
+      <span id="sys-clock">--:--:--</span>
+      <div class="sys-online"><span class="pulse-dot"></span>ONLINE</div>
+    </div>
+  </div>
+
+  <!-- ── 3-column layout ──────────────────────────────────── -->
+  <div class="main-layout">
+
+    <!-- ════════════════════════════════════════════════════ -->
+    <!-- LEFT  panel — Configuration / Logs / Navigation     -->
+    <!-- ════════════════════════════════════════════════════ -->
+    <aside class="side-panel left-panel">
+
+      <!-- Drone Configuration -->
+      <section class="panel-section">
+        <div class="section-label">Drone Configuration</div>
+        <div class="specs-grid">
+
+          <div class="spec-item">
+            <label class="spec-label">Battery (mAh)</label>
+            <div class="spec-input-row">
+              <input type="range" id="spec-mah" min="1000" max="20000" step="100" value="5000" />
+              <span class="spec-val" id="val-mah">5000</span>
+            </div>
+          </div>
+
+          <div class="spec-item">
+            <label class="spec-label">Voltage</label>
+            <select id="spec-voltage" class="spec-select">
+              <option value="3.7">3.7 V — 1S</option>
+              <option value="7.4">7.4 V — 2S</option>
+              <option value="11.1">11.1 V — 3S</option>
+              <option value="14.8" selected>14.8 V — 4S</option>
+              <option value="22.2">22.2 V — 6S</option>
+            </select>
+          </div>
+
+          <div class="spec-item">
+            <label class="spec-label">Motor Power (W)</label>
+            <div class="spec-input-row">
+              <input type="range" id="spec-power" min="50" max="1000" step="10" value="200" />
+              <span class="spec-val" id="val-power">200</span>
+            </div>
+          </div>
+
+          <div class="spec-item">
+            <label class="spec-label">Speed (m/s)</label>
+            <div class="spec-input-row">
+              <input type="range" id="spec-speed" min="1" max="30" step="1" value="10" />
+              <span class="spec-val" id="val-speed">10</span>
+            </div>
+          </div>
+
+          <div class="spec-item">
+            <label class="spec-label">Cell Size (m / grid square)</label>
+            <input type="number" id="spec-cellsize" min="1" max="500" value="10" class="spec-number" />
+          </div>
+
+          <div class="spec-item">
+            <label class="spec-label">Payload (kg)</label>
+            <div class="spec-input-row">
+              <input type="range" id="spec-payload" min="0" max="5" step="0.1" value="0.5" />
+              <span class="spec-val" id="val-payload">0.5</span>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Computed flight parameters -->
+        <div class="computed-params">
+          <div class="comp-row"><span>Energy</span>         <span id="comp-energy">—</span></div>
+          <div class="comp-row"><span>Eff. Power</span>    <span id="comp-eff-power">—</span></div>
+          <div class="comp-row"><span>Flight Time</span>   <span id="comp-flight">—</span></div>
+          <div class="comp-row"><span>Max Range</span>     <span id="comp-range">—</span></div>
+          <div class="comp-row"><span>Max Steps</span>     <span id="comp-maxsteps">—</span></div>
+          <div class="comp-row"><span>Step Duration</span> <span id="comp-step-dur">—</span></div>
+          <div class="comp-row"><span>Drain / Step</span>  <span id="comp-drain">—</span></div>
+        </div>
+
+        <button class="btn primary" id="btn-apply-specs">APPLY CONFIGURATION</button>
+      </section>
+
+      <!-- Event Log -->
+      <section class="panel-section">
+        <div class="section-label">Event Log</div>
+        <div class="event-log" id="event-log">
+          <div class="log-entry">System initialised.</div>
+        </div>
+      </section>
+
+      <!-- Navigation -->
+      <section class="panel-section">
+        <div class="section-label">Navigation Engine</div>
+        <div class="nav-info">
+          Algorithm:       <span>A* (weighted, threat-aware)</span><br>
+          Heuristic:       <span>Manhattan Distance</span><br>
+          Threat cells:    <span class="txt-threat">cost ×9 — avoided</span><br>
+          Obstacle cells:  <span>cost ×3.5 — fly-over</span><br>
+          Safe corridors:  <span>cost ×0.5 — preferred</span><br>
+          Movement:        <span>4-directional</span>
+        </div>
+      </section>
+
+    </aside>
+
+    <!-- ════════════════════════════════════════════════════ -->
+    <!-- CENTRE — 3D Viewport                                -->
+    <!-- ════════════════════════════════════════════════════ -->
+    <div class="viewport-col">
+      <div id="viewport"></div>
+
+      <!-- Manual control WASD HUD — shown only in manual mode -->
+      <div id="manual-hud" class="manual-hud" aria-label="Manual controls">
+        <div class="manual-hud-label">MANUAL CONTROL</div>
+        <div class="manual-keys">
+          <div class="key-row"><kbd id="key-w">W</kbd></div>
+          <div class="key-row">
+            <kbd id="key-a">A</kbd>
+            <kbd id="key-s">S</kbd>
+            <kbd id="key-d">D</kbd>
+          </div>
+        </div>
+        <div class="key-hint">ARROW KEYS SUPPORTED</div>
+        <div class="key-hint" style="color:rgba(255,170,0,0.4);margin-top:3px">ESC → AUTO MODE</div>
+      </div>
+    </div>
+
+    <!-- ════════════════════════════════════════════════════ -->
+    <!-- RIGHT panel — Mission Control / Telemetry / Battery -->
+    <!-- ════════════════════════════════════════════════════ -->
+    <aside class="side-panel right-panel">
+
+      <!-- Mission Control — no emojis -->
+      <section class="panel-section">
+        <div class="section-label">Mission Control</div>
+        <div class="btn-grid">
+          <button class="btn primary" id="btn-start">START MISSION</button>
+          <button class="btn" id="btn-target">SET TARGET</button>
+          <button class="btn active" id="btn-path"
+            style="color:#00ccff;border-color:rgba(0,204,255,0.2)">HIDE PATH</button>
+          <button class="btn" id="btn-manual">MANUAL CONTROL</button>
+          <button class="btn" id="btn-regen">REGEN MAP</button>
+          <button class="btn danger" id="btn-reset">ABORT</button>
+        </div>
+      </section>
+
+      <!-- Mission Status -->
+      <section class="panel-section">
+        <div class="section-label">Mission Status</div>
+        <span class="status-badge idle" id="status-badge">IDLE</span>
+      </section>
+
+      <!-- Threat Detection -->
+      <section class="panel-section">
+        <div class="section-label">Threat Detection</div>
+        <div class="threat-indicator" id="threat-indicator">SECTOR CLEAR</div>
+      </section>
+
+      <!-- Telemetry -->
+      <section class="panel-section">
+        <div class="section-label">Telemetry</div>
+
+        <div class="stat-row">
+          <span class="stat-key">Control Mode</span>
+          <span class="mode-badge auto" id="mode-badge">AUTO</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-key">Position</span>
+          <span class="stat-val" id="stat-pos">(1, 1)</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-key">Target</span>
+          <span class="stat-val" id="stat-target">— not set —</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-key">Steps</span>
+          <span class="stat-val" id="stat-steps">0</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-key">Mission Time</span>
+          <span class="stat-val" id="stat-time">00:00</span>
+        </div>
+
+        <!-- Real-world distance metrics -->
+        <div class="stat-divider"></div>
+
+        <div class="stat-row">
+          <span class="stat-key">Distance Flown</span>
+          <span class="stat-val hi" id="stat-dist">0 m</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-key">Remaining</span>
+          <span class="stat-val" id="stat-remaining">—</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-key">Total Path</span>
+          <span class="stat-val" id="stat-total-path">—</span>
+        </div>
+      </section>
+
+      <!-- Battery / Power -->
+      <section class="panel-section">
+        <div class="section-label">Power</div>
+        <div class="battery-label-row">
+          <span class="stat-key">Battery Charge</span>
+          <span class="stat-val" id="battery-label">100%</span>
+        </div>
+        <div class="battery-track">
+          <div class="battery-fill high" id="battery-fill" style="width:100%"></div>
+        </div>
+      </section>
+
+    </aside>
+  </div>
+
+</div><!-- .app-shell -->
+
+<!-- Three.js (local vendor — works from file://) -->
+<script src="js/vendor/three.min.js"></script>
+<script src="js/vendor/OrbitControls.js"></script>
+
+<!-- Simulation modules — order matters -->
+<script src="js/config.js"></script>
+<script src="js/grid.js"></script>
+<script src="js/navigation.js"></script>
+<script src="js/drone.js"></script>
+<script src="js/renderer.js"></script>
+<script src="js/controls.js"></script>
+<script src="js/main.js"></script>
+
+<!-- Live clock (runs independently) -->
+<script>
+  (function () {
+    const el = document.getElementById('sys-clock');
+    function tick() {
+      el.textContent = new Date().toLocaleTimeString('en-GB', { hour12: false });
+    }
+    tick();
+    setInterval(tick, 1000);
+  })();
+</script>
+
+</body>
+</html>
